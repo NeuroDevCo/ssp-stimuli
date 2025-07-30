@@ -1,6 +1,6 @@
 # ssp-stimuli
 
-Scripts and materials to generate the stimuli for the Sonority Sequencing Principle (SSP) line of research from the Gates to Language (GaLa) ERC project.
+Scripts and materials to generate the stimuli for the **Sonority Sequencing Principle (SSP)** line of research from the Gates to Language (GaLa) ERC project.
 
 ## Repository organization
 
