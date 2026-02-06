@@ -1,7 +1,8 @@
 """Create SSP-following and SSP-violating tones."""
 
-from random import shuffle
+from typing import Sequence
 from pathlib import Path
+
 import numpy as np
 from scipy import signal, stats
 import soundfile as sf
@@ -9,7 +10,7 @@ import librosa
 import matplotlib.pyplot as plt
 from rich.progress import track
 
-FILENAMES = {
+FILENAMES: dict[str, list[str]] = {
     "following": ["bran", "brud", "from", "fros", "pras", "vlin", "vlug", "vros"],
     "violating": ["lbif", "lbug", "lvug", "rdos", "rfug", "rveg", "rvem", "rvug"],
 }
@@ -23,9 +24,12 @@ class Audio:
         self.wave: np.ndarray = x
         self.sr: int = sr
         self.duration: float = len(self.wave) / sr
-        self.time: np.array = np.linspace(0, self.duration, len(x))
+        self.time: np.ndarray = np.linspace(0, self.duration, len(x))
         f0 = librosa.pyin(
-            x, sr=sr, fmin=librosa.note_to_hz("C2"), fmax=librosa.note_to_hz("C7")
+            x,
+            sr=sr,
+            fmin=float(librosa.note_to_hz("C2")),
+            fmax=float(librosa.note_to_hz("C7")),
         )
         self.f0, self.voicing, _ = f0
         self.intensity = librosa.feature.rms(y=x).T
@@ -35,7 +39,7 @@ class Audio:
 
 
 def triangular_pdf(
-    x: float, lower: float = 0.0, upper: float = 1.0, mid: float | None = None
+    x: np.ndarray, lower: float = 0.0, upper: float = 1.0, mid: float | None = None
 ) -> float:
     """Triangular function.
 
@@ -47,51 +51,47 @@ def triangular_pdf(
 
     Returns:
         float: Output of the function.
-    """  # pylint: disable=line-too-long
+    """
     if mid is None:
         mid = (lower + upper) / 2
     if lower <= x < mid:
-        return 1 * (x - lower) / ((upper - lower) * (mid - lower))
+        return (x - lower) / ((upper - lower) * (mid - lower))
     if mid <= x <= upper:
-        return 1 * (upper - x) / ((upper - lower) * (upper - mid))
+        return (upper - x) / ((upper - lower) * (upper - mid))
     return 0.0
 
 
 def make_intensity(
     time: np.ndarray,
     mid: float = 0.67 / 2,
-    smoothing: tuple[float, float] = False,
-    invert: bool = False,
-    constant: float = 0,
+    smoothing: tuple[float, float] | None = None,
+    shape: float = 1.0,
     **kwargs,
 ) -> np.ndarray:
     """Make intensity contour.
 
     Args:
+        time (np.ndarray): Time domain.
         mid (float, optional): Inflexion point of the intensity contour. Defaults to 0.67/2.
-        smoothing (tuple[float, float], optional): Should the intensity contour be smoothed. Defaults to False. If a tuple, convolves the intensity contour with the probabily density function (PDF) of a Beta distribution with parameters a, b equal to the values of the provided tuple.
-        invert (bool, optional): Should the resulting intensity contour be inverted to violate the SSP? Defaults to False.
+        smoothing (tuple[float, float] | None): Should the intensity contour be smoothed. Defaults to False. If a tuple, convolves the intensity contour with the probabily density function (PDF) of a Beta distribution with parameters a, b equal to the values of the provided tuple.
+        shape (float, optional): Constant to multiply the intensity curve by. Larger quantities increase the amplitude of the intensity contour, while values closer to zero attenuate it. Negative values make the curve peak at negative values. Defaults to 1.0 (the intensity contour is not modified).
         **kwargs: Additional arguments passed to ``triangular_pdf``.
     Returns:
         np.ndarray: Intensity contour.
-    """  # pylint: disable=line-too-long
+    """
     time = np.linspace(0, 1, len(time))
     y = np.array([triangular_pdf(t, mid=mid, **kwargs) for t in time])
-    if smoothing is not None and smoothing:
+    if smoothing:
         a, b = smoothing
         beta = stats.beta.pdf(x=time, a=a, b=b)
         y = signal.fftconvolve(beta, y, "same")
-    y = y / y.max()
-    if invert:
-        y = 1 - y
-    if constant:
-        y += constant
+    y = shape * y / y.max()
     return y
 
 
 def make_formants(
-    time: np.ndarray,
-    formants: list[int] | np.ndarray = None,
+    time: np.ndarray | Sequence[int | float],
+    formants: Sequence[int] | np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Make formants array.
@@ -106,6 +106,7 @@ def make_formants(
     if formants is None:
         formants = np.array([300, 870, 2240, 2950, 3900])
     formants = np.array(formants)
+
     return np.broadcast_to(formants, (len(time), *formants.shape)).T
 
 
@@ -124,7 +125,11 @@ class Tone:
     def __len__(self) -> int:
         return len(self.wave)
 
-    def add_formants(self, formants: list[int] = None, bandwidths: list[int] = None):
+    def add_formants(
+        self,
+        formants: Sequence[int] | np.ndarray | None = None,
+        bandwidths: Sequence[int] | np.ndarray | None = None,
+    ):
         """Add formants
 
         Args:
@@ -135,7 +140,7 @@ class Tone:
             np.ndarray: Signal with formants.
         """
         if formants is None:
-            formants = [300, 870, 2240, 2950, 3900]
+            formants = np.array([300, 870, 2240, 2950, 3900])
         if bandwidths is None:
             bandwidths = [60, 90, 150, 200, 250]
         formants = make_formants(time=self.time, formants=np.array(formants))
@@ -153,12 +158,12 @@ class Tone:
 
         Args:
             x (np.ndarray): signal with intensity contour.
-        """  # pylint: disable=line-too-long
+        """
         self.intensity = x
         self.wave *= x
         self.wave /= np.max(np.abs(self.wave))
 
-    def save(self, file: str):
+    def save(self, file: str | Path):
         """Save tone to WAV file.
 
         Args:
@@ -193,7 +198,7 @@ def plot(x: Tone | Audio):
         ax=ax_spec,
         x_axis="time",
         y_axis="log",
-        fmin=librosa.note_to_hz("C2"),
+        fmin=float(librosa.note_to_hz("C2")),
         fmax=2_048,
     )
     ax_spec.set(title="Log-frequency power spectrogram")
@@ -202,15 +207,15 @@ def plot(x: Tone | Audio):
     fig.legend()
 
 
-def fade_in_out(x: Tone | Audio, span: float = 0.4) -> np.array:
+def fade_in_out(x: Tone | Audio, span: float = 0.4) -> Tone | Audio:
     """Fade in and out.
 
     Args:
         span (float, optional): Time span to be faded in and out, as a proportion of the time domain. Defaults to 0.4.
 
     Returns:
-        np.ndarray: Faded signal.
-    """  # pylint: disable=line-too-long
+        Tone | Audio: Faded signal.
+    """
     w = x.wave
     span = int(span * len(w))
     w[:span] = w[:span] * np.float64(np.linspace(0, 1, int(span)))
@@ -220,7 +225,9 @@ def fade_in_out(x: Tone | Audio, span: float = 0.4) -> np.array:
 
 
 def get_bound_intensity_time(
-    x: Tone | Audio, which: str = "max", span: tuple[float, float] = (0.2, 0.8)
+    x: Tone | Audio,
+    which: str = "max",
+    span: tuple[float, float] | np.ndarray = (0.2, 0.8),
 ) -> float:
     """Get time of minimum intensity in a given time span.
 
@@ -231,7 +238,7 @@ def get_bound_intensity_time(
 
     Returns:
         float: Time of minimum intensity.
-    """  # pylint: disable=line-too-long
+    """
     if which == "max":
         fun = np.argmax
     elif which == "min":
@@ -267,9 +274,9 @@ def main(path: str | Path = Path("sounds", "raw")) -> dict[str, Tone]:
 
     Args:
         path (str | Path, optional): Path to sounds folder. Defaults to ``Path("sounds", "raw")``.
-    """  # pylint: disable=line-too-long
+    """
     tones = {}
-    files = list(path.glob("*.wav"))
+    files = list(Path(path).glob("*.wav"))
     for f in track(files, total=len(files)):
         condition = classify_word(f.name.replace(".wav", ""))
         a = Audio(f)
@@ -280,12 +287,11 @@ def main(path: str | Path = Path("sounds", "raw")) -> dict[str, Tone]:
             smoothing=(50, 50),
             time=t.time,
             mid=tmid,
-            invert=condition == "violating",
-            constant=0.1,
+            shape=-1.0 if condition == "violating" else 1.0,
         )
         t.add_intensity(intensity)
         t = fade_in_out(t, span=0.05)
-        outpath = Path("sounds", "2025-07-29_tones")
+        outpath = Path("sounds", "tones")
         t.save(outpath / f.name.replace(".wav", f"-{condition}.wav"))
         tones[f.name.replace(".wav", "") + f"-{condition}"] = t
     return tones
