@@ -43,9 +43,11 @@ def triangular_pdf(
 ) -> float:
     """Triangular function.
 
+    This function creates the shape of the intensity contour, providing options to modify its mid point and its lower and upper limits.
+
     Args:
-        x (x): _description_
-        lower (float, optional): Lower bound of the time domain. Defaults to 0.
+        x (np.ndarray): Time domain.
+        lower (float, optional): Lower bound of the contour. Defaults to 0.
         upper (float, optional): Upper bound of the time domain. Defaults to 1.
         mid (float, optional): Inflexion point in the time domain. Defaults to the mid-point between a and b.
 
