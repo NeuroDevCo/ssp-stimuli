@@ -2,13 +2,14 @@
 
 from typing import Sequence
 from pathlib import Path
+import subprocess as sp
 
-import numpy as np
-from scipy import signal, stats
-import soundfile as sf
 import librosa
 import matplotlib.pyplot as plt
+import numpy as np
 from rich.progress import track
+from scipy import signal, stats
+import soundfile as sf
 
 FILENAMES: dict[str, list[str]] = {
     "following": ["bran", "brud", "from", "fros", "pras", "vlin", "vlug", "vros"],
@@ -37,79 +38,13 @@ class Audio:
     def __len__(self) -> int:
         return len(self.wave)
 
+    def save(self, file: str | Path):
+        """Save tone to WAV file.
 
-def triangular_pdf(
-    x: np.ndarray, lower: float = 0.0, upper: float = 1.0, mid: float | None = None
-) -> float:
-    """Triangular function.
-
-    This function creates the shape of the intensity contour, providing options to modify its mid point and its lower and upper limits.
-
-    Args:
-        x (np.ndarray): Time domain.
-        lower (float, optional): Lower bound of the contour. Defaults to 0.
-        upper (float, optional): Upper bound of the time domain. Defaults to 1.
-        mid (float, optional): Inflexion point in the time domain. Defaults to the mid-point between a and b.
-
-    Returns:
-        float: Output of the function.
-    """
-    if mid is None:
-        mid = (lower + upper) / 2
-    if lower <= x < mid:
-        return (x - lower) / ((upper - lower) * (mid - lower))
-    if mid <= x <= upper:
-        return (upper - x) / ((upper - lower) * (upper - mid))
-    return 0.0
-
-
-def make_intensity(
-    time: np.ndarray,
-    mid: float = 0.67 / 2,
-    smoothing: tuple[float, float] | None = None,
-    shape: float = 1.0,
-    **kwargs,
-) -> np.ndarray:
-    """Make intensity contour.
-
-    Args:
-        time (np.ndarray): Time domain.
-        mid (float, optional): Inflexion point of the intensity contour. Defaults to 0.67/2.
-        smoothing (tuple[float, float] | None): Should the intensity contour be smoothed. Defaults to False. If a tuple, convolves the intensity contour with the probabily density function (PDF) of a Beta distribution with parameters a, b equal to the values of the provided tuple.
-        shape (float, optional): Constant to multiply the intensity curve by. Larger quantities increase the amplitude of the intensity contour, while values closer to zero attenuate it. Negative values make the curve peak at negative values. Defaults to 1.0 (the intensity contour is not modified).
-        **kwargs: Additional arguments passed to ``triangular_pdf``.
-    Returns:
-        np.ndarray: Intensity contour.
-    """
-    time = np.linspace(0, 1, len(time))
-    y = np.array([triangular_pdf(t, mid=mid, **kwargs) for t in time])
-    if smoothing:
-        a, b = smoothing
-        beta = stats.beta.pdf(x=time, a=a, b=b)
-        y = signal.fftconvolve(beta, y, "same")
-    y = shape * y / y.max()
-    return y
-
-
-def make_formants(
-    time: np.ndarray | Sequence[int | float],
-    formants: Sequence[int] | np.ndarray | None = None,
-) -> np.ndarray:
-    """
-    Make formants array.
-
-    Args:
-        time (np.ndarray): Time domain in seconds.
-        formants (list[int] | np.ndarray): List of the formants in Hz.
-
-    Returns:
-        np.ndarray: Array of formants.
-    """
-    if formants is None:
-        formants = np.array([300, 870, 2240, 2950, 3900])
-    formants = np.array(formants)
-
-    return np.broadcast_to(formants, (len(time), *formants.shape)).T
+        Args:
+            file (str): Path to file.
+        """
+        sf.write(file, self.wave, self.sr, subtype="PCM_16")
 
 
 class Tone:
@@ -172,6 +107,78 @@ class Tone:
             file (str): Path to file.
         """
         sf.write(file, self.wave, self.sr, subtype="PCM_16")
+
+
+def triangular_pdf(
+    x: np.ndarray, lower: float = 0.0, upper: float = 1.0, mid: float | None = None
+) -> float:
+    """Triangular function.
+
+    This function creates the shape of the intensity contour, providing options to modify its mid point and its lower and upper limits.
+
+    Args:
+        x (np.ndarray): Time domain.
+        lower (float, optional): Lower bound of the contour. Defaults to 0.
+        upper (float, optional): Upper bound of the time domain. Defaults to 1.
+        mid (float, optional): Inflexion point in the time domain. Defaults to the mid-point between a and b.
+
+    Returns:
+        float: Output of the function.
+    """
+    if mid is None:
+        mid = (lower + upper) / 2
+    if lower <= x < mid:
+        return (x - lower) / ((upper - lower) * (mid - lower))
+    if mid <= x <= upper:
+        return (upper - x) / ((upper - lower) * (upper - mid))
+    return 0.0
+
+
+def make_intensity(
+    time: np.ndarray,
+    mid: float = 0.67 / 2,
+    smoothing: tuple[float, float] | None = None,
+    **kwargs,
+) -> np.ndarray:
+    """Make intensity contour.
+
+    Args:
+        time (np.ndarray): Time domain.
+        mid (float, optional): Inflexion point of the intensity contour. Defaults to 0.67/2.
+        smoothing (tuple[float, float] | None): Should the intensity contour be smoothed. Defaults to False. If a tuple, convolves the intensity contour with the probabily density function (PDF) of a Beta distribution with parameters a, b equal to the values of the provided tuple.
+        **kwargs: Additional arguments passed to ``triangular_pdf``.
+    Returns:
+        np.ndarray: Intensity contour.
+    """
+    time = np.linspace(0, 1, len(time))
+    y = np.array([triangular_pdf(t, mid=mid, **kwargs) for t in time])
+    if smoothing:
+        a, b = smoothing
+        beta = stats.beta.pdf(x=time, a=a, b=b)
+        y = signal.fftconvolve(beta, y, "same")
+    y = y / np.abs(y).max()
+    return y
+
+
+def make_formants(
+    time: np.ndarray | Sequence[int | float],
+    formants: Sequence[int] | np.ndarray | None = None,
+) -> np.ndarray:
+    """
+    Make formants array.
+
+    Args:
+        time (np.ndarray): Time domain in seconds.
+        formants (list[int] | np.ndarray): List of the formants in Hz.
+
+    Returns:
+        np.ndarray: Array of formants.
+    """
+    if formants is None:
+        formants = np.array([300, 870, 2240, 2950, 3900])
+    formants = np.array(formants)
+
+    return np.broadcast_to(formants, (len(time), *formants.shape)).T
 
 
 def plot(x: Tone | Audio):
@@ -253,6 +260,35 @@ def get_bound_intensity_time(
     return x.time[int(tidx * n_time)]
 
 
+def normalize_intensity(input_path: Path, output_path: Path, prefix: str | None = None):
+    """Normalize peak intensity of audios in folder.
+
+    Args:
+        input_path (Path): Folder with audios to normalize.
+        output_path (Path): Folder for normalized audios.
+        prefix (str | None, optional): Prefix to add to normalized file names. Defaults to None.
+    """
+    output_path.mkdir(exist_ok=True)
+
+    if prefix is None:
+        prefix = ""
+
+    praat_path = Path(sp.getoutput("whereis praat").split(" ")[1])
+    sp.call(
+        [
+            praat_path,
+            "--run",
+            "normalize.praat",
+            input_path,
+            output_path,
+            "0.99",
+            "0",
+            "200",
+            prefix,
+        ]
+    )
+
+
 def classify_word(x: str) -> str:
     """Classify word as SSP-following or violating.
 
@@ -281,21 +317,30 @@ def main(path: str | Path = Path("sounds", "raw")) -> dict[str, Tone]:
     files = list(Path(path).glob("*.wav"))
     for f in track(files, total=len(files)):
         condition = classify_word(f.name.replace(".wav", ""))
+
         a = Audio(f)
         t = Tone(duration=a.duration, f0=np.nanmean(a.f0) + 100, sr=a.sr)
+
         t.add_formants()
+
         tmid = t.duration / 2
         intensity = make_intensity(
             smoothing=(50, 50),
             time=t.time,
             mid=tmid,
-            shape=-1.0 if condition == "violating" else 1.0,
         )
+
+        if condition == "violating":
+            intensity = 1 / intensity
+
         t.add_intensity(intensity)
         t = fade_in_out(t, span=0.05)
         outpath = Path("sounds", "tones")
-        t.save(outpath / f.name.replace(".wav", f"-{condition}.wav"))
-        tones[f.name.replace(".wav", "") + f"-{condition}"] = t
+        t.save(outpath / f.name)
+        tones[f.name.replace(".wav", "")] = t
+
+    normalize_intensity(outpath, outpath)
+
     return tones
 
 
