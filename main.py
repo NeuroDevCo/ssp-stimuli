@@ -1,12 +1,14 @@
 """Create SSP-following and SSP-violating tones."""
 
 from pathlib import Path
-import numpy as np
-from scipy import signal, stats
-import soundfile as sf
+import subprocess as sp
+
 import librosa
+import numpy as np
 import matplotlib.pyplot as plt
 from rich.progress import track
+from scipy import signal, stats
+import soundfile as sf
 
 FILENAMES = {
     "following": ["bran", "brud", "from", "fros", "pras", "vlin", "vlug", "vros"],
@@ -91,7 +93,7 @@ class Tone:
 
         Args:
             x (np.ndarray): signal with intensity contour.
-        """  # pylint: disable=line-too-long
+        """
         self.intensity = x
         self.wave *= x
         self.wave /= np.max(np.abs(self.wave))
@@ -118,7 +120,7 @@ def triangular_pdf(
 
     Returns:
         float: Output of the function.
-    """  # pylint: disable=line-too-long
+    """
     if mid is None:
         mid = (lower + upper) / 2
     if lower <= x < mid:
@@ -142,10 +144,10 @@ def make_intensity(
         mid (float, optional): Inflexion point of the intensity contour. Defaults to 0.67/2.
         smoothing (tuple[float, float], optional): Should the intensity contour be smoothed. Defaults to False. If a tuple, convolves the intensity contour with the probabily density function (PDF) of a Beta distribution with parameters a, b equal to the values of the provided tuple.
         invert (bool, optional): Should the resulting intensity contour be inverted to violate the SSP? Defaults to False.
-        **kwargs: Additional arguments passed to ``triangular_pdf``.
+        **kwargs: Additional arguments passed to `triangular_pdf`.
     Returns:
         np.ndarray: Intensity contour.
-    """  # pylint: disable=line-too-long
+    """
     time = np.linspace(0, 1, len(time))
     y = np.array([triangular_pdf(t, mid=mid, **kwargs) for t in time])
 
@@ -221,7 +223,7 @@ def fade_in_out(x: Tone | Audio, span: float = 0.4) -> Tone | Audio:
 
     Returns:
         np.ndarray: Faded signal.
-    """  # pylint: disable=line-too-long
+    """
     w = x.wave
     span = int(span * len(w))
     w[:span] = w[:span] * np.float64(np.linspace(0, 1, int(span)))
@@ -242,7 +244,7 @@ def get_bound_intensity_time(
 
     Returns:
         float: Time of minimum intensity.
-    """  # pylint: disable=line-too-long
+    """
     if span is None:
         span = np.array((0.2, 0.8))
 
@@ -282,8 +284,8 @@ def main(path: str | Path = Path("sounds", "raw")) -> dict[str, Tone]:
     """Main script.
 
     Args:
-        path (str | Path, optional): Path to sounds folder. Defaults to ``Path("sounds", "raw")``.
-    """  # pylint: disable=line-too-long
+        path (str | Path, optional): Path to sounds folder. Defaults to `Path("sounds", "raw")`.
+    """
     tones = {}
     files = list(Path(path).glob("*.wav"))
 
@@ -292,7 +294,9 @@ def main(path: str | Path = Path("sounds", "raw")) -> dict[str, Tone]:
         a = Audio(f)
         t = Tone(duration=a.duration, f0=np.nanmean(a.f0) + 100, sr=a.sr)
         t.add_formants()
-        tmid = t.duration / 2
+        limit = "max" if condition == "following" else "min"
+        tmid = get_bound_intensity_time(t, which=limit)
+
         intensity = make_intensity(
             smoothing=(50, 50),
             time=t.time,
@@ -300,6 +304,7 @@ def main(path: str | Path = Path("sounds", "raw")) -> dict[str, Tone]:
             invert=condition == "violating",
             constant=0.1,
         )
+
         t.add_intensity(intensity)
         t = fade_in_out(t, span=0.05)
         outpath = Path("sounds", "tones")
@@ -312,4 +317,4 @@ def main(path: str | Path = Path("sounds", "raw")) -> dict[str, Tone]:
 
 
 if __name__ == "__main__":
-    TONES = main()
+    tone = main()
