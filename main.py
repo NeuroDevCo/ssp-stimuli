@@ -44,7 +44,7 @@ class Audio:
 class Tone:
     """Tone object."""
 
-    def __init__(self, duration: float = 0.67, f0: int = 350, sr: int = 44_100):
+    def __init__(self, duration: float = 0.67, f0: float = 350, sr: int = 44_100):
         self.duration = duration
         self.sr = sr
         self.time = np.linspace(0, duration, int(np.rint(duration * sr)))
