@@ -2,6 +2,8 @@
 
 Scripts and materials to generate the stimuli for the **Sonority Sequencing Principle (SSP)** line of research from the Gates to Language (GaLa) ERC project.
 
+**Authors**: Gonzalo García-Castro and Flora Chartier.
+
 ## Repository organization
 
 * **sounds**: WAV original and derived files.

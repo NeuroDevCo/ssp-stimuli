@@ -1,7 +1,6 @@
 """Create SSP-following and SSP-violating tones."""
 
 from pathlib import Path
-import subprocess as sp
 
 import librosa
 import numpy as np
